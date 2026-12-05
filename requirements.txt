@@ -11,6 +11,9 @@ spacy
 
 #Computer Vision
 opencv-python-headless
+torch
+torchvision
+Pillow
 
 # Model Explanation & Visualization
 xgboost
