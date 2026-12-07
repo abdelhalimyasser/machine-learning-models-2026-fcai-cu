@@ -36,9 +36,10 @@ st.markdown(
 
 st.title("Machine Learning Prediction Studio")
 st.markdown(
-    "Compare six pre-trained machine learning models across three tasks — "
-    "**Arabic News Classification**, **Car Price Prediction**, and **Flower Image Classification**. "
-    "Each tab evaluates two deployed models side by side on the exact same input without retraining."
+    "Compare seven pre-trained machine learning models across three tasks — "
+    "**Arabic News Classification** (2 models), **Car Price Prediction** (2 models), "
+    "and **Flower Image Classification** (3 models). "
+    "Each tab evaluates all exported models in `models/` side by side on the exact same input without retraining."
 )
 
 tab_text, tab_car, tab_image = st.tabs(
