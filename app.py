@@ -20,41 +20,26 @@ st.set_page_config(
     layout="wide",
 )
 
-st.markdown(
-    """
-    <style>
-    div[data-testid="stMetric"] {
-        background-color: rgba(148, 163, 184, 0.08);
-        border: 1px solid rgba(148, 163, 184, 0.25);
-        border-radius: 10px;
-        padding: 12px 16px;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
 st.title("Machine Learning Prediction Studio")
-st.markdown(
-    "Compare seven pre-trained machine learning models across three tasks — "
-    "**Arabic News Classification** (2 models), **Car Price Prediction** (2 models), "
-    "and **Flower Image Classification** (3 models). "
-    "Each tab evaluates all exported models in `models/` side by side on the exact same input without retraining."
+st.caption(
+    "Real-time inference across all seven exported models in `models/` — "
+    "**Car Price Prediction** (2 models), **Flower Image Classification** (3 models), "
+    "and **Arabic News Classification** (2 models)."
 )
 
-tab_text, tab_car, tab_image = st.tabs(
+tab_reg, tab_img, tab_txt = st.tabs(
     [
-        "Arabic News Classification",
         "Car Price Prediction",
         "Flower Image Classification",
+        "Arabic News Classification",
     ]
 )
 
-with tab_text:
-    render_text_tab()
-
-with tab_car:
+with tab_reg:
     render_regression_tab()
 
-with tab_image:
+with tab_img:
     render_image_tab()
+
+with tab_txt:
+    render_text_tab()

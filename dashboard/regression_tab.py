@@ -1,4 +1,4 @@
-"""Car Price Regression tab rendering and inference."""
+"""Car Price Regression tab: real-time inference and algorithm representation graphs."""
 
 from __future__ import annotations
 
@@ -7,46 +7,81 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from dashboard.model_loader import ArtifactError, load_car_dataset, load_regression_models
-
-FEATURE_COLUMNS = [
-    "Location",
-    "Kilometers_Driven",
-    "Fuel_Type",
-    "Transmission",
-    "Owner_Type",
-    "Mileage",
-    "Engine",
-    "Power",
-    "Seats",
-    "Brand",
-    "Model",
-    "Car_Age",
-]
+from dashboard.plots import build_knn_figure, build_linear_regression_figure
 
 
-def predict_car_prices(input_df: pd.DataFrame, models: dict[str, Any]) -> dict[str, float]:
-    """Predict car prices in Lakhs by applying np.expm1 inverse transform to both pipelines."""
-    ordered_df = input_df[FEATURE_COLUMNS].copy()
-    predictions: dict[str, float] = {}
+def _convert_mileage(value: float, unit: str, fuel_type: str) -> float:
+    """Apply EDA&Cleaning.ipynb mileage unit conversion and zero-to-NaN rule."""
+    if value <= 0:
+        return float("nan")
+    if unit == "km/kg" and fuel_type == "CNG":
+        return value / 1.40
+    if unit == "km/kg" and fuel_type == "LPG":
+        return value / 1.25
+    return value
+
+
+@st.cache_resource(show_spinner=False)
+def _linear_projection_bounds(_lr_pipeline: Any, _car_df: pd.DataFrame, feature_cols: tuple[str, ...]) -> tuple[float, float]:
+    """Compute the Linear Regression projection domain once from the dataset (no training)."""
+    preprocessor = _lr_pipeline.named_steps["preprocessor"]
+    lr_model = _lr_pipeline.named_steps["model"]
+    w = np.asarray(lr_model.coef_, dtype=float).ravel()
+    w_norm = float(np.linalg.norm(w)) or 1.0
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Found unknown categories.*")
-        for name, pipeline in models.items():
-            log_pred = float(pipeline.predict(ordered_df)[0])
-            predictions[name] = float(np.expm1(log_pred))
-    return predictions
+        X_trans = np.asarray(preprocessor.transform(_car_df[list(feature_cols)]), dtype=float)
+    t_vals = (X_trans @ w) / w_norm
+    return float(np.min(t_vals)), float(np.max(t_vals))
+
+
+def predict_car_prices(input_df: pd.DataFrame, models: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate Linear Regression and KNN Regressor on the preprocessed feature row."""
+    lr_pipe = models["Linear Regression"]
+    knn_pipe = models["KNN Regressor"]
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Found unknown categories.*")
+        lr_x = np.asarray(lr_pipe.named_steps["preprocessor"].transform(input_df), dtype=float)
+        lr_model = lr_pipe.named_steps["model"]
+        lr_log = float(lr_model.predict(lr_x)[0])
+        w = np.asarray(lr_model.coef_, dtype=float).ravel()
+        w_norm = float(np.linalg.norm(w)) or 1.0
+        b = float(np.asarray(lr_model.intercept_).ravel()[0])
+        t_cur = float((lr_x @ w)[0] / w_norm)
+
+        knn_x = np.asarray(knn_pipe.named_steps["preprocessor"].transform(input_df), dtype=float)
+        knn_model = knn_pipe.named_steps["model"]
+        knn_log = float(knn_model.predict(knn_x)[0])
+        dists, idxs = knn_model.kneighbors(knn_x)
+        neighbor_X = np.asarray(knn_model._fit_X[idxs[0]], dtype=float)
+        neighbor_prices = np.expm1(np.asarray(knn_model._y[idxs[0]], dtype=float).ravel())
+
+    return {
+        "lr": {
+            "price": float(np.expm1(lr_log)),
+            "y_log": lr_log,
+            "slope": w_norm,
+            "intercept": b,
+            "t_cur": t_cur,
+        },
+        "knn": {
+            "price": float(np.expm1(knn_log)),
+            "x_vec": knn_x[0],
+            "neighbor_X": neighbor_X,
+            "distances": np.asarray(dists[0], dtype=float),
+            "neighbor_prices": neighbor_prices,
+            "k": int(knn_model.n_neighbors),
+        },
+    }
 
 
 def render_regression_tab() -> None:
-    """Render the Car Price Prediction tab."""
-    st.subheader("Car Price Prediction")
-    st.caption(
-        "Compares **Linear Regression** and **KNN Regressor** pipelines trained on cleaned used-car "
-        "listings. Predictions are automatically transformed back to original prices in Lakhs."
-    )
+    """Render the real-time Car Price Prediction tab."""
+    st.subheader("Car price prediction")
 
     try:
         car_df = load_car_dataset()
@@ -55,8 +90,10 @@ def render_regression_tab() -> None:
         st.error(str(exc))
         return
     except Exception as exc:
-        st.error(f"Unexpected error loading car price regression assets: {exc}")
+        st.error(f"Unexpected error loading regression assets: {exc}")
         return
+
+    feature_cols = [c for c in car_df.columns if c != "Price"]
 
     brands = sorted(car_df["Brand"].dropna().astype(str).unique().tolist())
     locations = sorted(car_df["Location"].dropna().astype(str).unique().tolist())
@@ -64,221 +101,150 @@ def render_regression_tab() -> None:
     transmissions = sorted(car_df["Transmission"].dropna().astype(str).unique().tolist())
     owner_types = sorted(car_df["Owner_Type"].dropna().astype(str).unique().tolist())
 
-    default_km = int(round(float(car_df["Kilometers_Driven"].median())))
-    default_mileage = round(float(car_df["Mileage"].median()), 2)
-    default_engine = round(float(car_df["Engine"].median()), 1)
-    default_power = round(float(car_df["Power"].median()), 2)
-    default_seats = int(round(float(car_df["Seats"].median())))
-    default_age = int(round(float(car_df["Car_Age"].median())))
+    km_max = int(car_df["Kilometers_Driven"].max() * 2)
+    mil_max = round(float(car_df["Mileage"].max() * 2), 1)
+    eng_min = round(float(car_df["Engine"].min() * 0.5), 1)
+    eng_max = round(float(car_df["Engine"].max() * 1.5), 1)
+    pow_min = round(float(car_df["Power"].min() * 0.5), 1)
+    pow_max = round(float(car_df["Power"].max() * 1.5), 1)
+    seats_max = int(car_df["Seats"].max())
+    age_min = int(car_df["Car_Age"].min())
+    age_max = int(car_df["Car_Age"].max() * 2)
 
-    # Brand selector sits above the form so selecting a Brand immediately filters Model options
-    # without triggering model inference.
-    selected_brand = st.selectbox(
-        "Brand",
-        options=brands,
-        key="car_brand",
-        help="Select a manufacturer first to filter available models from the dataset.",
-    )
-    brand_models = sorted(
-        car_df.loc[car_df["Brand"].astype(str) == selected_brand, "Model"]
-        .dropna()
-        .astype(str)
-        .unique()
-        .tolist()
-    )
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        selected_brand = st.selectbox("Brand", options=brands, key="car_brand")
+        brand_models = sorted(
+            car_df.loc[car_df["Brand"].astype(str) == selected_brand, "Model"]
+            .dropna()
+            .astype(str)
+            .unique()
+            .tolist()
+        )
+        selected_model = st.selectbox("Model", options=brand_models, key="car_model")
+        selected_location = st.selectbox("Location", options=locations, key="car_location")
+        selected_fuel = st.selectbox("Fuel type", options=fuel_types, key="car_fuel_type")
 
-    with st.form("car_form"):
-        st.markdown("##### Vehicle Specifications")
-        col1, col2, col3 = st.columns(3)
-
-        with col1:
-            selected_model = st.selectbox(
-                "Model",
-                options=brand_models,
-                key="car_model",
-            )
-            selected_location = st.selectbox(
-                "Location",
-                options=locations,
-                key="car_location",
-            )
-            selected_fuel = st.selectbox(
-                "Fuel Type",
-                options=fuel_types,
-                key="car_fuel_type",
-            )
-            selected_transmission = st.selectbox(
-                "Transmission",
-                options=transmissions,
-                key="car_transmission",
-            )
-
-        with col2:
-            selected_owner = st.selectbox(
-                "Owner Type",
-                options=owner_types,
-                key="car_owner_type",
-            )
-            kilometers_driven = st.number_input(
-                "Kilometers driven (km)",
-                min_value=0,
-                max_value=2_000_000,
-                value=default_km,
-                step=1000,
-                key="car_kilometers_driven",
-            )
-            mileage = st.number_input(
-                "Mileage (kmpl-equivalent)",
-                min_value=0.1,
-                max_value=100.0,
-                value=default_mileage,
-                step=0.5,
-                format="%.2f",
-                key="car_mileage",
-            )
-            seats = st.number_input(
-                "Seats",
-                min_value=2,
-                max_value=10,
-                value=default_seats,
-                step=1,
-                key="car_seats",
-            )
-
-        with col3:
-            engine = st.number_input(
-                "Engine (CC)",
-                min_value=100.0,
-                max_value=10_000.0,
-                value=default_engine,
-                step=50.0,
-                format="%.1f",
-                key="car_engine",
-            )
-            power = st.number_input(
-                "Power (BHP)",
-                min_value=10.0,
-                max_value=1_500.0,
-                value=default_power,
-                step=5.0,
-                format="%.2f",
-                key="car_power",
-            )
-            car_age = st.number_input(
-                "Car age (years)",
-                min_value=0,
-                max_value=30,
-                value=default_age,
-                step=1,
-                key="car_age",
-            )
-            st.caption(
-                f"Training used Car_Age = 2019 − Year (equivalent model year: {2019 - int(car_age)})."
-            )
-
-        submitted = st.form_submit_button(
-            "Predict price",
-            type="primary",
-            width="stretch",
+    with col2:
+        selected_transmission = st.selectbox("Transmission", options=transmissions, key="car_transmission")
+        selected_owner = st.selectbox("Owner type", options=owner_types, key="car_owner_type")
+        kilometers_driven = st.number_input(
+            "Kilometers driven (km)",
+            min_value=0,
+            max_value=km_max,
+            value=int(round(float(car_df["Kilometers_Driven"].median()))),
+            step=1000,
+            key="car_kilometers_driven",
+        )
+        mileage_raw = st.number_input(
+            "Mileage (0 = impute median)",
+            min_value=0.0,
+            max_value=mil_max,
+            value=round(float(car_df["Mileage"].median()), 2),
+            step=0.5,
+            format="%.2f",
+            key="car_mileage",
         )
 
-    if submitted:
-        input_row = pd.DataFrame(
-            [
-                {
-                    "Location": selected_location,
-                    "Kilometers_Driven": int(kilometers_driven),
-                    "Fuel_Type": selected_fuel,
-                    "Transmission": selected_transmission,
-                    "Owner_Type": selected_owner,
-                    "Mileage": float(mileage),
-                    "Engine": float(engine),
-                    "Power": float(power),
-                    "Seats": float(seats),
-                    "Brand": selected_brand,
-                    "Model": selected_model,
-                    "Car_Age": int(car_age),
-                }
-            ],
-            columns=FEATURE_COLUMNS,
+    with col3:
+        mileage_unit = st.segmented_control(
+            "Mileage unit",
+            options=["kmpl", "km/kg"],
+            default="kmpl",
+            key="car_mileage_unit",
+        ) or "kmpl"
+        engine = st.number_input(
+            "Engine (CC)",
+            min_value=eng_min,
+            max_value=eng_max,
+            value=round(float(car_df["Engine"].median()), 1),
+            step=50.0,
+            format="%.1f",
+            key="car_engine",
+        )
+        power = st.number_input(
+            "Power (BHP)",
+            min_value=pow_min,
+            max_value=pow_max,
+            value=round(float(car_df["Power"].median()), 2),
+            step=5.0,
+            format="%.2f",
+            key="car_power",
+        )
+        seats_raw = st.number_input(
+            "Seats (0 = impute median)",
+            min_value=0,
+            max_value=seats_max,
+            value=int(round(float(car_df["Seats"].median()))),
+            step=1,
+            key="car_seats",
+        )
+        car_age = st.number_input(
+            "Car age (years)",
+            min_value=age_min,
+            max_value=age_max,
+            value=int(round(float(car_df["Car_Age"].median()))),
+            step=1,
+            key="car_age",
         )
 
-        with st.spinner("Running Linear Regression and KNN Regressor..."):
-            try:
-                preds = predict_car_prices(input_row, models)
-                st.session_state["car_result"] = {
-                    "predictions": preds,
-                    "summary": f"{selected_brand} {selected_model} ({selected_fuel}, {selected_transmission}, {int(car_age)} yrs)",
-                }
-            except Exception as exc:
-                st.session_state["car_result"] = None
-                st.error(f"Price prediction failed: {exc}")
-                return
+    row_values = {
+        "Location": selected_location,
+        "Kilometers_Driven": int(kilometers_driven),
+        "Fuel_Type": selected_fuel,
+        "Transmission": selected_transmission,
+        "Owner_Type": selected_owner,
+        "Mileage": _convert_mileage(float(mileage_raw), mileage_unit, selected_fuel),
+        "Engine": float(engine),
+        "Power": float(power),
+        "Seats": float("nan") if int(seats_raw) == 0 else float(seats_raw),
+        "Brand": selected_brand,
+        "Model": selected_model,
+        "Car_Age": int(car_age),
+    }
+    input_df = pd.DataFrame([row_values], columns=feature_cols)
 
-    result = st.session_state.get("car_result")
-    if not result:
+    try:
+        out = predict_car_prices(input_df, models)
+        t_bounds = _linear_projection_bounds(models["Linear Regression"], car_df, tuple(feature_cols))
+    except Exception as exc:
+        st.error(f"Price prediction failed: {exc}")
         return
 
-    preds = result["predictions"]
-    lr_price = preds["Linear Regression"]
-    knn_price = preds["KNN Regressor"]
-    abs_diff = abs(lr_price - knn_price)
-    avg_price = (lr_price + knn_price) / 2.0
-    pct_diff = (abs_diff / avg_price * 100.0) if avg_price > 0 else 0.0
+    lr_out = out["lr"]
+    knn_out = out["knn"]
 
     st.divider()
-    st.caption(f"Predicted resale price for: **{result['summary']}**")
-
     col_lr, col_knn = st.columns(2)
     with col_lr:
-        st.markdown("#### Linear Regression")
-        st.metric(
-            label="Predicted Price (Lakhs)",
-            value=f"₹ {lr_price:.2f} Lakhs",
+        st.metric("Linear Regression", f"₹ {lr_out['price']:.2f} Lakhs", border=True)
+        lr_fig = build_linear_regression_figure(
+            t_bounds=t_bounds,
+            slope=lr_out["slope"],
+            intercept=lr_out["intercept"],
+            t_cur=lr_out["t_cur"],
+            y_log_cur=lr_out["y_log"],
+            price_cur=lr_out["price"],
         )
+        st.plotly_chart(
+            lr_fig,
+            width="stretch",
+            alt=f"Linear regression line predicting ₹ {lr_out['price']:.2f} Lakhs for the selected vehicle",
+        )
+
     with col_knn:
-        st.markdown("#### KNN Regressor")
-        st.metric(
-            label="Predicted Price (Lakhs)",
-            value=f"₹ {knn_price:.2f} Lakhs",
+        st.metric("KNN Regressor", f"₹ {knn_out['price']:.2f} Lakhs", border=True)
+        knn_fig = build_knn_figure(
+            x_vec=knn_out["x_vec"],
+            neighbor_X=knn_out["neighbor_X"],
+            distances=knn_out["distances"],
+            neighbor_labels=[f"₹ {p:.1f} L" for p in knn_out["neighbor_prices"]],
+            query_label=f"₹ {knn_out['price']:.2f} L",
+            title=f"KNN Regressor — {knn_out['k']} Nearest Neighbors",
+            group_by_label=False,
         )
-
-    st.markdown("#### Model Comparison")
-    cmp1, cmp2, cmp3 = st.columns(3)
-    cmp1.metric(
-        label="Absolute Difference",
-        value=f"₹ {abs_diff:.2f} Lakhs",
-    )
-    cmp2.metric(
-        label="Relative Difference",
-        value=f"{pct_diff:.1f}%",
-    )
-    higher_model = (
-        "Linear Regression"
-        if lr_price > knn_price
-        else ("KNN Regressor" if knn_price > lr_price else "Equal")
-    )
-    cmp3.metric(
-        label="Higher Estimate",
-        value=higher_model,
-    )
-
-    fig = go.Figure(
-        data=[
-            go.Bar(
-                x=["Linear Regression", "KNN Regressor"],
-                y=[lr_price, knn_price],
-                text=[f"₹ {lr_price:.2f} L", f"₹ {knn_price:.2f} L"],
-                textposition="outside",
-                marker_color=["#2563EB", "#0D9488"],
-            )
-        ]
-    )
-    fig.update_layout(
-        title="Predicted Car Price Comparison (Lakhs)",
-        yaxis_title="Price (Lakhs)",
-        height=320,
-        margin=dict(l=20, r=20, t=50, b=30),
-        yaxis=dict(rangemode="tozero"),
-    )
-    st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(
+            knn_fig,
+            width="stretch",
+            alt=f"KNN neighborhood of {knn_out['k']} closest vehicles predicting ₹ {knn_out['price']:.2f} Lakhs",
+        )

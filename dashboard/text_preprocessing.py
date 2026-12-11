@@ -1,45 +1,51 @@
-"""Arabic NLP preprocessing matching notebooks/c_text_classification/03_nlp_preprocessing.ipynb."""
+"""Arabic NLP preprocessing matching 01_data_preprocessing.ipynb and 03_nlp_preprocessing.ipynb."""
 
 from __future__ import annotations
 
 import functools
 import re
+from html.parser import HTMLParser
 
 import nltk
 import spacy
 from nltk.corpus import stopwords
 
+EXTRA_STOPWORDS = frozenset({"اليوم", "خلال", "وذلك", "ضمن", "محمد", "احمد"})
+
+
+class _HTMLTextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+    def get_text(self) -> str:
+        return " ".join(self._parts)
+
+
+def clean_text_pipeline(text: str) -> str:
+    """Strip HTML tags, URLs, punctuation, and extra whitespace matching 01_data_preprocessing.ipynb."""
+    parser = _HTMLTextExtractor()
+    parser.feed(str(text))
+    parser.close()
+    cleaned = parser.get_text()
+    cleaned = re.sub(r"http\S+|[^\w\s]", "", cleaned)
+    return " ".join(cleaned.split())
+
 
 def normalize_arabic(text: str) -> str:
-    """Apply exact Arabic normalization, cleaning, and token-level filtering rules."""
+    """Apply exact Arabic normalization and letter-separation rules from 03_nlp_preprocessing.ipynb."""
     text = str(text)
-
-    # Remove Tashkeel
     text = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text)
-
-    # Normalize 'ا'
     text = re.sub(r"[أإآٱ]", "ا", text)
-
-    # Normalize 'ى'
     text = re.sub(r"ى", "ي", text)
-
-    # Normalize 'ة'
     text = re.sub(r"ة", "ه", text)
-
-    # Keep Arabic letters, Arabic/English digits and spaces
-    text = re.sub(
-        r"[^\u0621-\u064A\u0660-\u0669\u06F0-\u06F9\d\s]",
-        " ",
-        text,
-    )
-
-    # Remove 'نوفمبر' from all text as it is too much repeated
+    text = re.sub(r"[^\u0621-\u064Aa-zA-Z\s]", " ", text)
+    text = re.sub(r"([\u0621-\u064A])([a-zA-Z])", r"\1 \2", text)
+    text = re.sub(r"([a-zA-Z])([\u0621-\u064A])", r"\1 \2", text)
     text = re.sub(r"نوفمبر", "", text)
-
-    # Remove '2026' from all text as it is too much repeated
-    text = re.sub(r"2026", "", text)
-
-    # Remove extra spaces
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -51,7 +57,6 @@ def get_arabic_stopwords() -> frozenset[str]:
     except LookupError:
         nltk.download("stopwords", quiet=True)
         raw_words = stopwords.words("arabic")
-
     return frozenset(normalize_arabic(word) for word in raw_words)
 
 
@@ -62,19 +67,20 @@ def get_arabic_nlp():
 
 
 def remove_stopwords(tokens: list[str]) -> list[str]:
-    """Filter normalized Arabic stopwords from a list of tokens."""
+    """Filter normalized NLTK Arabic stopwords and notebook extra stopwords."""
     arabic_stopwords = get_arabic_stopwords()
-    return [token for token in tokens if token not in arabic_stopwords]
+    return [
+        token for token in tokens
+        if token not in arabic_stopwords and token not in EXTRA_STOPWORDS
+    ]
 
 
 def preprocess_text(text: str) -> str:
-    """Preprocess an Arabic news summary without stemming for inference."""
-    normalized = normalize_arabic(text)
+    """Run full 01 + 03 non-stemmed Arabic preprocessing pipeline for inference."""
+    cleaned = clean_text_pipeline(text)
+    normalized = normalize_arabic(cleaned)
     if not normalized:
         return ""
-
-    nlp = get_arabic_nlp()
-    doc = nlp(normalized)
+    doc = get_arabic_nlp()(normalized)
     tokens = [token.text for token in doc if not token.is_space]
-    tokens = remove_stopwords(tokens)
-    return " ".join(tokens)
+    return " ".join(remove_stopwords(tokens))
