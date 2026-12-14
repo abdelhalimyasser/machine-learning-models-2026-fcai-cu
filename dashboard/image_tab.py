@@ -1,4 +1,4 @@
-"""Flower Image Classification tab: real-time inference and algorithm representation graphs."""
+"""Flower Image Classification tab: real-time inference with per-algorithm bar charts."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from dashboard.model_loader import (
     load_feature_extractor,
     load_image_artifacts,
 )
-from dashboard.plots import build_kmeans_figure, build_knn_figure, build_sigmoid_figure
+from dashboard.plots import build_class_scores_bar, build_kmeans_distance_bar
 
 
 def _format_flower(label: str) -> str:
@@ -99,65 +99,57 @@ def render_image_tab() -> None:
     lr_res = result["logreg"]
     knn_res = result["knn"]
     km_res = result["kmeans"]
-    scaled = result["scaled"]
 
     lr_label = _format_flower(lr_res["label"])
     knn_label = _format_flower(knn_res["label"])
     km_label = _format_flower(km_res["label"])
-
-    knn_model = artifacts["knn"]
-    kmeans_model = artifacts["kmeans"]["model"]
-    kmeans_mapping = artifacts["kmeans"]["mapping"]
 
     st.divider()
     col_lr, col_knn, col_km = st.columns(3)
 
     with col_lr:
         st.metric("Logistic Regression", lr_label, border=True)
-        lr_fig = build_sigmoid_figure(
+        lr_fig = build_class_scores_bar(
             classes=classes_display,
-            logits=lr_res["logits"],
+            scores=lr_res["probas"],
             pred_label=lr_label,
-            title="Logistic Regression — Sigmoid Curve",
+            title="Logistic Regression — Class Probabilities",
+            x_title="Probability (%)",
+            as_percent=True,
         )
         st.plotly_chart(
             lr_fig,
             width="stretch",
-            alt=f"Logistic Regression sigmoid curve predicting {lr_label}",
+            alt=f"Bar chart of Logistic Regression class probabilities predicting {lr_label}",
         )
 
     with col_knn:
         st.metric("KNN Classifier", knn_label, border=True)
-        neighbor_X = np.asarray(knn_model._fit_X[knn_res["indices"]], dtype=float)
-        neighbor_labels = [_format_flower(artifacts["classes"][int(knn_model._y[i])]) for i in knn_res["indices"]]
-        knn_fig = build_knn_figure(
-            x_vec=scaled[0],
-            neighbor_X=neighbor_X,
-            distances=knn_res["distances"],
-            neighbor_labels=neighbor_labels,
-            query_label=knn_label,
-            title=f"KNN — {knn_model.n_neighbors} Nearest Neighbors",
-            group_by_label=True,
+        knn_fig = build_class_scores_bar(
+            classes=classes_display,
+            scores=knn_res["probas"],
+            pred_label=knn_label,
+            title=f"KNN (k={knn_res['k']}) — Weighted Vote Share",
+            x_title="Distance-Weighted Vote (%)",
+            as_percent=True,
         )
         st.plotly_chart(
             knn_fig,
             width="stretch",
-            alt=f"KNN neighborhood of {knn_model.n_neighbors} closest flower samples predicting {knn_label}",
+            alt=f"Bar chart of KNN distance-weighted class votes predicting {knn_label}",
         )
 
     with col_km:
         st.metric("KMeans", f"{km_label} (C{km_res['cluster_idx']})", border=True)
-        km_fig = build_kmeans_figure(
-            scaled_vec=scaled[0],
-            centers=kmeans_model.cluster_centers_,
-            mapping=kmeans_mapping,
+        km_fig = build_kmeans_distance_bar(
             classes=classes_display,
-            assigned_cluster=km_res["cluster_idx"],
-            cluster_dists=km_res["distances"],
-            title=f"KMeans — {kmeans_model.n_clusters} Cluster Centroids",
+            min_distances=km_res["min_class_distances"],
+            nearest_clusters=km_res["nearest_class_clusters"],
+            pred_label=km_label,
+            title=f"KMeans (K={km_res['n_clusters']}) — Nearest Centroid per Class",
         )
         st.plotly_chart(
             km_fig,
             width="stretch",
-            alt=f"KMeans centroids assigning the image to cluster {km_res['cluster_idx']} ({km_label})",
+            alt=f"Bar chart of KMeans nearest centroid distances assigning cluster {km_res['cluster_idx']} ({km_label})",
         )

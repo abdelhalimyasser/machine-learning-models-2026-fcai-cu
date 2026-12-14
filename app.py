@@ -22,8 +22,8 @@ st.set_page_config(
 
 st.title("Machine Learning Prediction Studio")
 st.caption(
-    "Real-time inference across all seven exported models in `models/` — "
-    "**Car Price Prediction** (2 models), **Flower Image Classification** (3 models), "
+    "Real-time inference across all eight exported models in `models/` — "
+    "**Car Price Prediction** (3 models), **Flower Image Classification** (3 models), "
     "and **Arabic News Classification** (2 models)."
 )
 

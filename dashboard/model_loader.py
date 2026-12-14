@@ -11,6 +11,8 @@ import joblib
 import pandas as pd
 import streamlit as st
 from sklearn.exceptions import InconsistentVersionWarning
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split
 
 from dashboard.custom_estimators import register_main_aliases
 
@@ -20,6 +22,7 @@ MODELS_DIR = REPO_ROOT / "models"
 # Car price regression artifacts
 REG_LR_MODEL_PATH = MODELS_DIR / "a_numerical_regression" / "linear_regression_pipeline.pkl"
 REG_KNN_MODEL_PATH = MODELS_DIR / "a_numerical_regression" / "knn_regressor_pipeline.pkl"
+REG_STACKING_MODEL_PATH = MODELS_DIR / "a_numerical_regression" / "stacking_pipeline.pkl"
 CAR_DATA_PATH = REPO_ROOT / "datasets" / "a_regression_car_price" / "cleaned_car_prices.csv"
 
 # Flower image classification artifacts
@@ -51,34 +54,59 @@ def _require(path: Path) -> Path:
     return path
 
 
+def _patch_simple_imputers(estimator: Any) -> None:
+    """Ensure SimpleImputer artifacts serialized with sklearn <1.8 expose `_fill_dtype` on newer sklearn."""
+    if isinstance(estimator, SimpleImputer):
+        if not hasattr(estimator, "_fill_dtype") and hasattr(estimator, "_fit_dtype"):
+            estimator._fill_dtype = estimator._fit_dtype
+        return
+    if hasattr(estimator, "steps"):
+        for _, step in estimator.steps:
+            _patch_simple_imputers(step)
+    if hasattr(estimator, "transformers_"):
+        for _, transformer, _ in estimator.transformers_:
+            _patch_simple_imputers(transformer)
+    if hasattr(estimator, "estimators_"):
+        for sub_estimator in estimator.estimators_:
+            _patch_simple_imputers(sub_estimator)
+
+
 def _load_artifact(path: Path, loader: str) -> Any:
     _require(path)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", InconsistentVersionWarning)
             if loader == "joblib":
-                return joblib.load(path)
-            with open(path, "rb") as file_obj:
-                return pickle.load(file_obj)
+                artifact = joblib.load(path)
+            else:
+                with open(path, "rb") as file_obj:
+                    artifact = pickle.load(file_obj)
+            _patch_simple_imputers(artifact)
+            return artifact
     except Exception as exc:
         raise ArtifactError(f"Failed to load artifact '{_relative_label(path)}': {exc}") from exc
 
 
 @st.cache_resource(show_spinner=False)
 def load_regression_models() -> dict[str, Any]:
-    """Load both car price regression pipelines from models/a_numerical_regression/."""
+    """Load all three car price regression pipelines from models/a_numerical_regression/."""
     return {
         "Linear Regression": _load_artifact(REG_LR_MODEL_PATH, "joblib"),
         "KNN Regressor": _load_artifact(REG_KNN_MODEL_PATH, "joblib"),
+        "Stacking Ensemble": _load_artifact(REG_STACKING_MODEL_PATH, "joblib"),
     }
 
 
 @st.cache_data(show_spinner=False)
-def load_car_dataset() -> pd.DataFrame:
-    """Load the cleaned car price dataset used to populate dropdowns and bounds."""
+def load_car_train_features() -> pd.DataFrame:
+    """Load ONLY the training split features (matching notebooks' 70/30 random_state=42 split) for UI controls."""
     _require(CAR_DATA_PATH)
     try:
-        return pd.read_csv(CAR_DATA_PATH)
+        df = pd.read_csv(CAR_DATA_PATH)
+        X = df.drop(columns=["Price"])
+        y = df["Price"]
+        X_train, _, _, _ = train_test_split(X, y, test_size=0.30, random_state=42)
+        return X_train.reset_index(drop=True)
     except Exception as exc:
         raise ArtifactError(f"Failed to read car dataset '{_relative_label(CAR_DATA_PATH)}': {exc}") from exc
 

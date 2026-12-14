@@ -68,33 +68,42 @@ def run_image_models(raw_feats: np.ndarray, artifacts: dict[str, Any]) -> dict[s
     scaled = cnn_scaler.transform(raw_feats)
 
     lr_idx = int(logreg.predict(scaled)[0])
-    lr_logits = np.asarray(logreg.decision_function(scaled)[0], dtype=float)
+    lr_probas = np.asarray(logreg.predict_proba(scaled)[0], dtype=float)
 
     knn_idx = int(knn.predict(scaled)[0])
-    knn_distances, knn_indices = knn.kneighbors(scaled)
+    knn_probas = np.asarray(knn.predict_proba(scaled)[0], dtype=float)
 
     cluster_idx = int(kmeans_model.predict(scaled)[0])
     km_class_idx = int(kmeans_mapping[cluster_idx])
     km_distances = np.asarray(kmeans_model.transform(scaled)[0], dtype=float)
 
+    min_class_distances: list[float] = []
+    nearest_class_clusters: list[int] = []
+    for cls_i in range(len(classes)):
+        cls_clusters = [int(c) for c, mapped_cls in kmeans_mapping.items() if int(mapped_cls) == cls_i]
+        best_c = min(cls_clusters, key=lambda c: km_distances[c])
+        min_class_distances.append(float(km_distances[best_c]))
+        nearest_class_clusters.append(best_c)
+
     return {
         "classes": classes,
-        "scaled": scaled,
         "logreg": {
             "label": classes[lr_idx],
             "class_idx": lr_idx,
-            "logits": lr_logits,
+            "probas": lr_probas,
         },
         "knn": {
             "label": classes[knn_idx],
             "class_idx": knn_idx,
-            "distances": np.asarray(knn_distances[0], dtype=float),
-            "indices": np.asarray(knn_indices[0], dtype=int),
+            "probas": knn_probas,
+            "k": int(knn.n_neighbors),
         },
         "kmeans": {
             "label": classes[km_class_idx],
             "class_idx": km_class_idx,
             "cluster_idx": cluster_idx,
-            "distances": km_distances,
+            "min_class_distances": min_class_distances,
+            "nearest_class_clusters": nearest_class_clusters,
+            "n_clusters": int(kmeans_model.n_clusters),
         },
     }

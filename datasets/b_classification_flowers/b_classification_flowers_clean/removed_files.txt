@@ -1,5 +1,5 @@
 Files removed during data cleaning
 =================================
 
-DUPLICATE: ..\..\datasets\b_classification_flowers\b_classification_flowers_original\sunflower\15066430311_fb57fa92b0_m.jpg
-DUPLICATE: ..\..\datasets\b_classification_flowers\b_classification_flowers_original\sunflower\15072973261_73e2912ef2_n.jpg
+DUPLICATE: ../../datasets/b_classification_flowers/b_classification_flowers_original/sunflower/15066430311_fb57fa92b0_m.jpg
+DUPLICATE: ../../datasets/b_classification_flowers/b_classification_flowers_original/sunflower/15072973261_73e2912ef2_n.jpg
