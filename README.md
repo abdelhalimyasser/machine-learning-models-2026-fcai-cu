@@ -1,12 +1,12 @@
 # AI-330 Machine Learning Course Projects
 
-<img width="130" height="145" alt="capital-university" src="https://github.com/user-attachments/assets/9a940f0b-d3d3-454e-9413-dd7fd88d9f2e" align="right" />
+<img width="130" height="145" alt="capital-university" src="https://github.com/user-attachments/assets/9c54c09a-8d41-4d43-90d2-c283edc93fc2" align="right" />
 
 **Faculty of Computing and Artificial Intelligence**
 **Capital University** *~(Formerly Helwan University)*
 
 **Course:** Machine Learning (AI-330)  
-**Instructor:** Dr. Salwa Osama  
+**Instructor:** Assistant Prof. Salwa Osama  
 **Academic Year:** 2026/2027
 
 <br>
@@ -15,13 +15,25 @@
 
 ## Project Overview
 
-- to be completed soon
+---
+
+## Datasets information
 
 ---
 
-## Documentation & Requirements
+## Preprocessing and Feature Extraction Steps
 
-- to be completed soon
+---
+
+## Models Hyperparameters
+
+---
+
+## Results on the Test Set
+
+---
+
+## Comparison and Discussion
 
 ---
 
@@ -34,7 +46,7 @@
 | Nour Eldeen Shaban    | [@noureldeenshaaban](https://github.com/noureldeenshaaban)         | b_image_classifier |
 | Yousef Mohamed        | [@yousefmass](https://github.com/yousefmass)                       | b_image_classifier |
 | Sarah Mohamed         | [@sarrahmuhamed27](https://github.com/sarrahmuhamed27)             | a_regression |
-| Dina                  | [@don-06don](https://github.com/don-06don)                         | a_regression |
+| Dina Ahmed            | [@don-06don](https://github.com/don-06don)                         | a_regression |
 
 ---
 
@@ -67,6 +79,28 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 ```
+
+6. how to run ?
+```bash
+# if your venv is activated
+python main.py
+
+# if your venv is not activated
+.venv/bin/activate python main.py
+```
+
+--- 
+
+## Verification Screenshots
+
+| Page                  | Screenshot                                                         |
+|-----------------------|--------------------------------------------------------------------|
+|          |[](/assets/screenshots/)|
+|          |[](/assets/screenshots/)|
+|          |[](/assets/screenshots/)|
+|          |[](/assets/screenshots/)|
+|          |[](/assets/screenshots/)|
+|          |[](/assets/screenshots/)|
 
 ---
 
